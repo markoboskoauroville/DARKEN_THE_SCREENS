@@ -36,6 +36,12 @@ final class States {
         return v
     }
 
+    func defaults(dark: Bool, _ screen: Page.Screen) -> Values {
+        lock.lock(); defer { lock.unlock() }
+        let kept = stored[States.name(dark)]?[screen.name] ?? [:]
+        return Dictionary(uniqueKeysWithValues: screen.params.map { ($0.id, kept[$0.id] ?? $0.home) })
+    }
+
     func knows(_ screen: Page.Screen) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return stored.values.contains { $0[screen.name] != nil }

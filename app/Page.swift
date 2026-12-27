@@ -131,7 +131,9 @@ final class Page {
         for dark in [true, false] {
             all[States.name(dark)] = Dictionary(uniqueKeysWithValues: screens.map { ($0.name, States.shared.values(dark: dark, $0)) })
         }
-        return ["state": States.name(Darkness.shared.dark), "rev": Darkness.shared.rev, "states": all, "update": update]
+        let dark = Darkness.shared.dark
+        let defaults = Dictionary(uniqueKeysWithValues: screens.map { ($0.name, States.shared.defaults(dark: dark, $0)) })
+        return ["state": States.name(dark), "rev": Darkness.shared.rev, "states": all, "defaults": defaults, "update": update]
     }
 
     private func change(_ body: Data) -> (Int, [String: Any]) {
@@ -174,7 +176,7 @@ final class Page {
         let tabs = screens.map { "<button role=\"tab\" class=\"tab\" data-screen=\"\(esc($0.name))\">\(esc($0.name))</button>" }.joined()
         func strip(_ s: Screen, _ p: Param) -> String {
             let what = "data-screen=\"\(esc(s.name))\" data-id=\"\(esc(p.id))\""
-            let range = "data-min=\"\(p.min)\" data-max=\"\(p.max)\" data-step=\"\(p.step)\""
+            let range = "data-min=\"\(p.min)\" data-max=\"\(p.max)\" data-step=\"\(p.step)\" data-home=\"\(p.home)\""
             return "<div class=\"strip\"><output></output><div class=\"fader\" \(what) \(range) role=\"slider\" tabindex=\"0\" aria-label=\"\(esc(p.name))\"></div><div class=\"name\">\(esc(p.name))</div></div>"
         }
         var panels = ""

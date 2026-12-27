@@ -48,6 +48,8 @@ output{display:block;width:70px;height:20px;border-radius:3px;background:var(--w
 .cap:after{content:"";position:absolute;left:5px;top:15.5px;width:20px;height:3px;border-radius:2px;background:var(--tint)}
 .fader:focus-visible .cap{box-shadow:inset 0 0 0 1px var(--accent2),0 2px 3px rgba(0,0,0,.6)}
 .name{display:grid;place-items:center;width:84px;height:34px;border-radius:4px;background:var(--tint);color:#161413;font:600 10px/1.1 var(--round);letter-spacing:.1px;text-align:center;text-transform:uppercase}
+.strip.flash output,.strip.flash .name{animation:flash .45s ease-out}
+@keyframes flash{0%{background:#fff;color:#161413}}
 .strip.off{opacity:.35}.strip.off .fader{pointer-events:none}
 </style>
 </head>
@@ -68,13 +70,14 @@ const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'appli
 
 function Fader(el){
   const {screen,id}=el.dataset,min=+el.dataset.min,max=+el.dataset.max,step=+el.dataset.step;
-  const strip=el.parentNode,out=strip.querySelector('output'),home=min<0?0:null;
+  const strip=el.parentNode,out=strip.querySelector('output'),neutral=min<0?0:null;
   const text=v=>step>=1?String(v):min<0?(v>0?'+':v<0?'\u2212':'')+Math.abs(v).toFixed(2):Math.round(v*100)+' %';
   const pos=v=>(v-min)/(max-min),snap=v=>+(Math.min(max,Math.max(min,Math.round(v/step)*step)).toFixed(4));
-  let value=null,want=null,busy=false,drag=false,tap=0,from=0,moved=0;
+  let def=+el.dataset.home;                                 // the default: this until he stores one, then the stored one
+  let value=null,want=null,busy=false,drag=false,press=null,tap=null,moved=0;
   const marks=[1,.75,.5,.25,0].map(p=>{
     const v=min+(max-min)*p,m=document.createElement('div');
-    m.className='mark'+(v===home?' strong':'');m.style.top=`calc(17px + (100% - 34px)*${1-p})`;
+    m.className='mark'+(v===neutral?' strong':'');m.style.top=`calc(17px + (100% - 34px)*${1-p})`;
     m.innerHTML='<i></i>';m.append(step>=1?String(v):min<0?(v>0?'+':v<0?'\u2212':'')+(+Math.abs(v).toFixed(2)):String(v*100));
     el.append(m);return{m,p};
   });
@@ -99,24 +102,38 @@ function Fader(el){
     }
     busy=false;
   }
-  const quiet=()=>!busy&&!drag;
+  const quiet=()=>!busy&&!drag&&!press;
   const move=v=>{v=snap(v);if(value===null||v===value)return;value=want=v;moved=performance.now();draw();send()};
   const at=e=>{const b=el.getBoundingClientRect();return min+(max-min)*Math.min(1,Math.max(0,1-(e.clientY-b.top-17)/(b.height-34)))};
-  el.addEventListener('pointerdown',e=>{if(e.button)return;el.setPointerCapture(e.pointerId);drag=true;from=e.clientY;move(at(e));draw()});
-  el.addEventListener('pointermove',e=>{if(drag)move(at(e))});
-  el.addEventListener('pointerup',e=>{                      // a double click puts the fader back home, as in the mixer
-    if(!drag)return;drag=false;draw();
-    if(home===null||Math.abs(e.clientY-from)>=3)return;
-    if(e.timeStamp-tap<400){move(home);tap=0}else tap=e.timeStamp;
+  // a press writes nothing until it is known: moved 3 px = a drag, let go = a tap, held 500 ms = the default; so a long
+  // press sends the default once and never the finger's own value first. A second tap on the same place = the default
+  const far=(e,p)=>Math.hypot(e.clientX-p.x,e.clientY-p.y);
+  const home=()=>{move(def);strip.classList.remove('flash');void strip.offsetWidth;strip.classList.add('flash')};
+  const letGo=()=>{if(press)clearTimeout(press.timer);press=null;drag=false};
+  el.addEventListener('pointerdown',e=>{
+    if(e.button||press||drag)return;el.setPointerCapture(e.pointerId);
+    press={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{letGo();tap=null;home()},500)};
   });
-  el.addEventListener('pointercancel',()=>{drag=false;draw()});
+  el.addEventListener('pointermove',e=>{
+    if(press&&far(e,press)>=3){clearTimeout(press.timer);press=null;tap=null;drag=true}
+    if(drag){move(at(e));draw()}
+  });
+  el.addEventListener('pointerup',e=>{
+    const tapped=press;letGo();draw();
+    if(!tapped)return;
+    if(tap&&e.timeStamp-tap.t<400&&far(e,tap)<10){tap=null;home()}
+    else{tap={t:e.timeStamp,x:e.clientX,y:e.clientY};move(at(e))}
+  });
+  el.addEventListener('pointercancel',()=>{letGo();draw()});
+  el.addEventListener('contextmenu',e=>e.preventDefault());   // a finger held on a phone opens no menu
+  strip.addEventListener('animationend',()=>strip.classList.remove('flash'));
   el.addEventListener('keydown',e=>{
     const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1,PageUp:10,PageDown:-10}[e.key];
     if(!d||value===null)return;e.preventDefault();move(value+d*step);
   });
   el.setAttribute('aria-orientation','vertical');el.setAttribute('aria-valuemin',min);el.setAttribute('aria-valuemax',max);
   out.textContent='\u2026';strip.classList.add('off');
-  return{quiet,show(v,asked){if(drag||busy||moved>asked)return;value=v;draw()}};
+  return{quiet,setDefault(v){def=v},show(v,asked){if(!quiet()||moved>asked)return;value=v;draw()}};
 }
 
 // the two states: which one is on, and the key or another page may change it, so the page asks once a second while it is seen
@@ -128,7 +145,9 @@ async function follow(always){
   try{
     const j=await(await fetch('/on')).json(),was=rev;
     if(state!==null&&j.state!==state)say('');
-    showState(j.state);rev=j.rev;document.getElementById('update').textContent=j.update||'';
+    showState(j.state);rev=j.rev;
+    for(const s in j.defaults)for(const id in j.defaults[s])faders.get(s+'/'+id)?.setDefault(j.defaults[s][id]);
+    document.getElementById('update').textContent=j.update||'';
     if(was!==null&&was!==rev)await read();
   }catch{showState(null);say(GONE)}
 }

@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-let VERSION = 13
+let VERSION = 14
 let NAME = "Screen Brightness Darkening the Screen (Mantra)"
 let APP_NAME = NAME
 
