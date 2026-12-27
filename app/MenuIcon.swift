@@ -30,14 +30,7 @@ final class MenuIcon: NSObject {
         item = it
     }
 
-    @objc private func press() {
-        let address = "http://127.0.0.1:\(Page.shared.port)"
-        if let log = ProcessInfo.processInfo.environment["DARKEN_OPEN_LOG"] {
-            try? address.write(toFile: log, atomically: true, encoding: .utf8)
-        } else if let u = URL(string: address) {
-            NSWorkspace.shared.open(u)
-        }
-    }
+    @objc private func press() { Panel.shared.open(front: true) }
 
     static func picture(to path: String) -> Bool {
         let w = 18 + 72 + 36, h = 64 + 16

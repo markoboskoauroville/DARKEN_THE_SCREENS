@@ -1,17 +1,9 @@
 import AppKit
 import Carbon
 
-let VERSION = 15
+let VERSION = 16
 let NAME = "Screen Brightness Darkening the Screen (Mantra)"
 let APP_NAME = NAME
-
-enum Ink {
-    static let green = NSColor(calibratedRed: 0.30, green: 0.82, blue: 0.45, alpha: 1)
-    static let dim = NSColor(calibratedWhite: 0.55, alpha: 1)
-    static let red = NSColor(calibratedRed: 0.95, green: 0.33, blue: 0.30, alpha: 1)
-    static let amber = NSColor(calibratedRed: 1.0, green: 0.70, blue: 0.20, alpha: 1)
-    static let x = NSColor(calibratedRed: 0x7A / 255, green: 0x80 / 255, blue: 0x87 / 255, alpha: 1)
-}
 
 
 final class Darkness {
@@ -23,21 +15,53 @@ final class Darkness {
     var rev: Int { locked { _rev } }                               // grows when a state is on the screens: the open page reads them again
     let screens = DispatchQueue(label: "darkness.screens")         // one state at a time goes to the screens, or is stored
     var changed: () -> Void = {}
+    private struct Before { let dark: Bool, values: [String: States.Values], dimmed: Bool, escape: Bool }
+    private var _before: Before?
+    private var before: Before? { get { locked { _before } } set { locked { _before = newValue } } }
+    var wayBack: Bool { before != nil }
+    var dimmed: Bool { before?.dimmed ?? false }
+    var escape: Bool { before?.escape ?? false }
     var keyboard = true                                            // false: the G815 keyboard is left alone (--page-only)
     static let tool = ProcessInfo.processInfo.environment["DARKEN_BETTERDISPLAY"] ?? "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay"
 
     func toggle() {
         screens.async {
             let dark = !self.dark && !Page.shared.tooDark()
+            self.before = nil
             self.put(dark, black: true)
         }
     }
 
-    func confirm(_ dark: Bool?, _ moved: [String: States.Values]) -> [String] {
+    func confirm(_ dark: Bool?, _ moved: [String: States.Values], window: Bool = false) -> [String] {
         screens.sync {
-            if let dark { return self.put(dark, moved) }
-            let failed = Darkness.write(moved)
+            let was = self.dark, old = self.before, all = Page.shared.screens
+            var held: [String: States.Values] = [:]
+            for s in all {
+                var ids = States.lights.union((moved[s.name] ?? [:]).keys)
+                if let dark { ids.formUnion(States.shared.values(dark: dark, s).keys) }
+                held[s.name] = Page.shared.read(s, ids)
+            }
+            let failed: [String]
+            if let dark { failed = self.put(dark, moved) } else { failed = Darkness.write(moved); self.locked { self._rev += 1 } }
+            let now = Dictionary(uniqueKeysWithValues: all.map { ($0.name, Page.shared.read($0, States.lights)) })
+            let less = all.contains { States.light(now[$0.name]!) < States.light(held[$0.name]!) - 0.001 }
+            let black = all.contains { States.tooDark(now[$0.name]!) }, blackBefore = all.contains { States.tooDark(held[$0.name]!) }
+            if let old, old.escape, self.dark || black { return failed }
+            let fell = (self.dark && !was) || (black && !blackBefore)
+            self.before = Before(dark: was, values: held, dimmed: less || fell, escape: window && fell)
+            DispatchQueue.main.async { self.changed() }
+            return failed
+        }
+    }
+
+    func revert() -> [String] {
+        screens.sync {
+            guard let b = self.before else { return [] }
+            self.before = nil
+            if self.dark != b.dark { self.locked { self._dark = b.dark }; if self.keyboard { G815.night(b.dark) } }
+            let failed = Darkness.write(b.values)
             self.locked { self._rev += 1 }
+            DispatchQueue.main.async { self.changed() }
             return failed
         }
     }
@@ -195,141 +219,29 @@ enum G815 {
 }
 
 final class HotKey {
-    static var handler: () -> Void = {}
+    private static var handlers: [UInt32: () -> Void] = [:]
     private var ref: EventHotKeyRef?
+    private let id: UInt32
     private static let listen: Void = {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in DispatchQueue.main.async { HotKey.handler() }; return noErr },
-                            1, &spec, nil, nil)
+        InstallEventHandler(GetApplicationEventTarget(), { _, e, _ in
+            var k = EventHotKeyID()
+            GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &k)
+            let n = k.id
+            DispatchQueue.main.async { HotKey.handlers[n]?() }
+            return noErr
+        }, 1, &spec, nil, nil)
     }()
-    init?(code: UInt32, mods: UInt32, id n: UInt32) {
+    init?(code: UInt32, mods: UInt32, id n: UInt32, _ act: @escaping () -> Void) {
         _ = HotKey.listen
-        let id = EventHotKeyID(signature: OSType(0x44524B4E), id: n)            // 'DRKN'
-        guard RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
+        id = n
+        guard RegisterEventHotKey(code, mods, EventHotKeyID(signature: OSType(0x44524B4E), id: n), GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }   // 'DRKN'
+        HotKey.handlers[n] = act
     }
-}
-
-
-final class Window: NSObject {
-    let window: NSWindow
-    let state = NSTextField(labelWithString: "")
-    let button = NSButton(title: "", target: nil, action: nil)
-    var onTop = UserDefaults.standard.bool(forKey: "onTop")
-    lazy var topWord: NSButton = {
-        let b = NSButton(title: "TOP", target: self, action: #selector(toggleTop))
-        b.isBordered = false
-        b.setAccessibilityIdentifier("top"); b.setAccessibilityLabel("Top")
-        b.toolTip = "Always on top: green, this window stays above every other window"
-        return b
-    }()
-    lazy var perm: NSButton = {
-        let b = NSButton(title: "PERMISSIONS", target: self, action: #selector(permissions))
-        b.isBordered = false
-        b.attributedTitle = NSAttributedString(string: "PERMISSIONS", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold), .foregroundColor: Ink.amber])
-        b.setAccessibilityIdentifier("permissions"); b.setAccessibilityLabel("Permissions")
-        return b
-    }()
-
-    init(keyOK: Bool) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 220), styleMask: [.titled, .closable, .resizable],
-                          backing: .buffered, defer: false)
-        window.title = "\(NAME) v\(VERSION)"
-        window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 360, height: 200)
-        super.init()
-
-        func word(_ s: String, _ c: NSColor, _ sel: Selector?, size: CGFloat = 13) -> NSButton {
-            let b = NSButton(title: s, target: self, action: sel)
-            b.isBordered = false
-            b.attributedTitle = NSAttributedString(string: s, attributes: [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .bold), .foregroundColor: c])
-            return b
-        }
-        func wrapping(_ s: String) -> NSTextField {
-            let l = NSTextField(wrappingLabelWithString: s)
-            l.font = .systemFont(ofSize: 13)
-            l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            return l
-        }
-        let title = NSTextField(labelWithString: "SCREEN BRIGHTNESS AUTOMATIC")
-        title.font = .monospacedSystemFont(ofSize: 13, weight: .bold)
-        let x = NSButton(title: "", target: self, action: #selector(close))
-        x.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "close")?.withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
-        x.imagePosition = .imageOnly; x.isBordered = false; x.contentTintColor = Ink.x
-        x.toolTip = "Close this window; Screen Brightness Darkening the Screen stays on and ⌃⌥⌘F1 still works"
-        x.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        x.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        x.setAccessibilityIdentifier("close"); x.setAccessibilityLabel("Close window")
-        let off = word("OFF", Ink.dim, #selector(quit))
-        off.setAccessibilityIdentifier("off"); off.setAccessibilityLabel("Off")
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        perm.isHidden = Darkness.allowed
-        perm.toolTip = "BetterDisplay is missing: it sets the brightness of both screens"
-        let top = NSStackView(views: [title, word("ON", Ink.green, nil), off, spacer, topWord, perm, x])
-        top.spacing = 10
-
-        let key = wrapping(keyOK
-            ? "⌃⌥⌘F1 or ⌃⌥F1 goes between DARK and LIGHT as you stored them on the slider page (until then completely dark and full light). From a screen too dark to see it always gives LIGHT."
-            : "⌃⌥⌘F1 is taken by another app, so the key does nothing. The button below still works.")
-        if !keyOK { key.textColor = Ink.red }
-        state.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
-        button.target = self; button.action = #selector(toggle)
-        button.bezelStyle = .rounded
-        let col = NSStackView(views: [top, key, NSStackView(views: [button, state]), NSView()])
-        col.orientation = .vertical
-        col.alignment = .leading
-        col.spacing = 14
-        col.edgeInsets = NSEdgeInsets(top: 10, left: 18, bottom: 12, right: 8)
-        col.translatesAutoresizingMaskIntoConstraints = false
-        for v in [top] { v.widthAnchor.constraint(equalTo: col.widthAnchor, constant: -26).isActive = true }
-        key.widthAnchor.constraint(equalTo: col.widthAnchor, constant: -36).isActive = true
-        let root = NSView()
-        root.addSubview(col)
-        NSLayoutConstraint.activate([col.leadingAnchor.constraint(equalTo: root.leadingAnchor), col.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                                     col.topAnchor.constraint(equalTo: root.topAnchor), col.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
-        window.contentView = root
-        floatTop()
-        show()
-    }
-
-    func floatTop() {
-        window.level = onTop ? .floating : .normal
-        topWord.attributedTitle = NSAttributedString(string: "TOP", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold), .foregroundColor: onTop ? Ink.green : Ink.dim])
-        topWord.setAccessibilityValue(onTop ? "on" : "off")
-    }
-    @objc func toggleTop() {
-        onTop.toggle()
-        UserDefaults.standard.set(onTop, forKey: "onTop")
-        floatTop()
-    }
-
-    func show() {
-        let d = Darkness.shared.dark
-        button.title = d ? "Light the screens" : "Darken the screens"
-        state.stringValue = d ? "DARK" : "LIGHT"
-        state.textColor = d ? Ink.dim : Ink.green
-        perm.isHidden = Darkness.allowed
-    }
-
-    func open() {
-        show()
-        if !window.isVisible { window.center() }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    @objc func toggle() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Darkness.shared.toggle() }
-    }
-    @objc func permissions() {
-        NSWorkspace.shared.open(URL(string: "https://github.com/waydabber/BetterDisplay")!)
-    }
-    @objc func close() { window.orderOut(nil) }
-    @objc func quit() { NSApp.terminate(nil) }
+    deinit { if let ref { UnregisterEventHotKey(ref); HotKey.handlers[id] = nil } }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
-    var win: Window!
     var hotkey: HotKey?, second: HotKey?
     func applicationDidFinishLaunching(_ n: Notification) {
         let arg = CommandLine.arguments
@@ -339,41 +251,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
             Page.shared.start(port: port ?? Page.port)
             MenuIcon.shared.show()
             Darkness.shared.keyboard = false
+            Darkness.shared.changed = { Board.shared.sync() }
             if ProcessInfo.processInfo.environment["DARKEN_TOGGLE"] != nil { listenToggle() }
             return
         }
         G815.listen()
-        HotKey.handler = { Darkness.shared.toggle() }
-        hotkey = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey | cmdKey), id: 1)
-        second = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey), id: 2)     // he says it both ways
+        let go = { Darkness.shared.toggle() }
+        hotkey = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey | cmdKey), id: 1, go)
+        second = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey), id: 2, go)     // he says it both ways
         if second == nil { G815.log("⌃⌥F1 is taken by another app; ⌃⌥⌘F1 works") }
-        win = Window(keyOK: hotkey != nil)
-        if let i = CommandLine.arguments.firstIndex(of: "--shot"), i + 1 < CommandLine.arguments.count {
-            let w = win.window, v = w.contentView!
-            w.setContentSize(w.minSize); v.layoutSubtreeIfNeeded()
-            if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
-                v.cacheDisplay(in: v.bounds, to: rep)
-                let img = NSImage(size: v.bounds.size)
-                img.lockFocus()
-                v.effectiveAppearance.performAsCurrentDrawingAppearance {
-                    NSColor.windowBackgroundColor.setFill(); NSRect(origin: .zero, size: v.bounds.size).fill()
-                }
-                rep.draw(in: NSRect(origin: .zero, size: v.bounds.size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                img.unlockFocus()
-                if let t = img.tiffRepresentation, let r = NSBitmapImageRep(data: t) {
-                    try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
-                }
-            }
-            func ids(_ v: NSView) -> [String] { [v.accessibilityIdentifier()].filter { !$0.isEmpty } + v.subviews.flatMap(ids) }
-            print("accessibility:", ids(v).joined(separator: " "))
-            exit(0)
-        }
-        Darkness.shared.changed = { [weak self] in self?.win.show() }
+        Board.shared.keyOK = hotkey != nil
+        Darkness.shared.changed = { Board.shared.sync() }
         Darkness.shared.fullLight()
         Page.shared.start()                                        // the slider page, http://127.0.0.1:8893
         MenuIcon.shared.show()                                     // its way in: the orange display in the menu bar
-        if CommandLine.arguments.contains("--window") { win.open() }
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.win.show() }
+        if CommandLine.arguments.contains("--window") { Panel.shared.open(front: true) }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in if Panel.shared.visible { Board.shared.sync(); Board.shared.read() } }
         listenToggle()
         Updater.mayRestart = { !Darkness.shared.dark }              // a start is LIGHT: never restart him out of the dark
         Updater.onStatus = { Page.shared.update = $0 }
@@ -386,7 +279,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
-    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { win.open(); return false }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { Panel.shared.open(front: true); return false }
 }
 
 let app = NSApplication.shared

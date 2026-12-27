@@ -87,7 +87,7 @@ final class Page {
     }
 
     func tooDark() -> Bool {
-        screens.contains { States.tooDark(read($0, States.picture.union(["luminance", "hardwareBrightness", "softwareBrightness"]))) }
+        screens.contains { States.tooDark(read($0, States.picture.union(States.lights))) }
     }
 
     func write(_ p: Param, _ v: Double) -> Bool {
@@ -95,15 +95,24 @@ final class Page {
         return run(p.write.map { $0.replacingOccurrences(of: "{value}", with: text) }) != nil
     }
 
+    func values() -> [String: States.Values] {
+        let v = read(screens.flatMap(\.params))
+        var i = 0, out: [String: States.Values] = [:]
+        for s in screens { for p in s.params { if let x = v[i] { out[s.name, default: [:]][p.id] = x }; i += 1 } }
+        return out
+    }
+
     private func state() -> [String: Any] {
         let values = read(screens.flatMap(\.params))
         var i = 0
-        return ["version": VERSION, "screens": screens.map { s in
+        let board = DispatchQueue.main.sync { Board.shared.state() }
+        let table: [String: Any] = ["version": VERSION, "screens": screens.map { s in
             ["name": s.name, "params": s.params.map { p -> [String: Any] in
                 defer { i += 1 }
                 return ["id": p.id, "name": p.name, "group": p.group, "min": p.min, "max": p.max, "step": p.step, "value": values[i] as Any? ?? NSNull()]
             }] as [String: Any]
         }]
+        return table.merging(board) { a, _ in a }
     }
 
     private static func number(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue ?? (x as? String).flatMap(Double.init) }
@@ -112,6 +121,9 @@ final class Page {
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let screen = j["screen"] as? String, let id = j["id"] as? String, let v = Page.number(j["value"])
         else { return (400, ["error": "send {screen, id, value}"]) }
+        return set(screen, id, v)
+    }
+    func set(_ screen: String, _ id: String, _ v: Double) -> (Int, [String: Any]) {
         guard let p = screens.first(where: { $0.name == screen })?.params.first(where: { $0.id == id })
         else { return (404, ["error": "no such screen or id"]) }
         guard v.isFinite, v >= p.min - 1e-9, v <= p.max + 1e-9 else { return (400, ["error": "\(p.min) to \(p.max)"]) }
@@ -130,10 +142,38 @@ final class Page {
         get { updateLock.lock(); defer { updateLock.unlock() }; return _update }
         set { updateLock.lock(); _update = newValue; updateLock.unlock() }
     }
-    private func lookForUpdate() -> (Int, [String: Any]) {
-        DispatchQueue.main.sync {
-            Updater.onStatus = { Page.shared.update = $0 }
-            Updater.checkAtStart(delay: 0, manual: true)
+    func lookForUpdate() {
+        Updater.onStatus = { Page.shared.update = $0; Board.shared.sync() }
+        Updater.checkAtStart(delay: 0, manual: true)
+    }
+
+
+    private func board(_ path: String, _ body: Data) -> (Int, [String: Any]) {
+        let j = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        func wait(_ start: @escaping (@escaping ([String]) -> Void) -> Void) -> (Int, [String: Any]) {
+            let done = DispatchSemaphore(value: 0)
+            var failed: [String] = []
+            DispatchQueue.main.async { start { failed = $0; done.signal() } }
+            done.wait()
+            return failed.isEmpty ? (200, ["ok": true]) : (409, ["error": failed.joined(separator: ", ")])
+        }
+        switch path {
+        case "/confirm": return wait { Board.shared.confirm($0) }
+        case "/escape": return wait { Board.shared.escape($0) }
+        case "/revert": return wait { Board.shared.revert($0) }
+        case "/tab":
+            guard let s = j["screen"] as? String, screens.contains(where: { $0.name == s }) else { return (404, ["error": "send {screen: \(screens.map(\.name).joined(separator: " or "))}"]) }
+            DispatchQueue.main.sync { Board.shared.select(s) }
+        case "/window":
+            guard let open = j["open"] as? Bool else { return (400, ["error": "send {open: true or false}"]) }
+            DispatchQueue.main.sync { if open { Panel.shared.open(front: false) } else { Panel.shared.close() } }
+        default:                                                   // /pending
+            if States.shared.realtime { return (409, ["error": "REAL TIME is on: /set and /switch act at once"]) }
+            if let to = j["to"] as? String, ["DARK", "LIGHT"].contains(to) { DispatchQueue.main.sync { Board.shared.press(dark: to == "DARK") }; break }
+            guard let s = j["screen"] as? String, let id = j["id"] as? String, let v = Page.number(j["value"]) else { return (400, ["error": "send {screen, id, value} or {to: DARK or LIGHT}"]) }
+            guard let p = screens.first(where: { $0.name == s })?.params.first(where: { $0.id == id }) else { return (404, ["error": "no such screen or id"]) }
+            guard v.isFinite, v >= p.min - 1e-9, v <= p.max + 1e-9 else { return (400, ["error": "\(p.min) to \(p.max)"]) }
+            DispatchQueue.main.sync { Board.shared.move(s, p, v) }
         }
         return (200, ["ok": true])
     }
@@ -160,6 +200,7 @@ final class Page {
     private func confirm(_ body: Data) -> (Int, [String: Any]) {
         let wrong = (400, ["error": "send {to: DARK or LIGHT, values: {screen: {id: value}}}"] as [String: Any])
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return wrong }
+        if j.isEmpty { return board("/confirm", body) }
         let to = j["to"] as? String
         if j["to"] != nil, to != "DARK", to != "LIGHT" { return wrong }
         var moved: [String: States.Values] = [:]
@@ -178,13 +219,16 @@ final class Page {
 
     private func realtime(_ body: Data) -> (Int, [String: Any]) {
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let on = j["on"] as? Bool else { return (400, ["error": "send {on: true or false}"]) }
-        States.shared.realtime = on
+        DispatchQueue.main.sync { Board.shared.realtime(on) }
         return (200, ["realtime": States.shared.realtime])
     }
 
     private func store(_ body: Data) -> (Int, [String: Any]) {
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let name = j["screen"] as? String, let state = j["state"] as? String
         else { return (400, ["error": "send {screen, state}"]) }
+        return store(name, state)
+    }
+    func store(_ name: String, _ state: String) -> (Int, [String: Any]) {
         guard let s = screens.first(where: { $0.name == name }) else { return (404, ["error": "no such screen"]) }
         return Darkness.shared.screens.sync {
             let dark = Darkness.shared.dark
@@ -270,12 +314,13 @@ final class Page {
             case ("GET", "/on"): json(on())
             case ("POST", "/set") where h["origin"] != nil && !States.shared.realtime:      // a page open since before v15
                 code = 409; json(["error": "REAL TIME is off, reload the page"])
-            case ("POST", "/set"), ("POST", "/switch"), ("POST", "/confirm"), ("POST", "/realtime"), ("POST", "/store"), ("POST", "/update"):
+            case ("POST", "/set"), ("POST", "/switch"), ("POST", "/confirm"), ("POST", "/realtime"), ("POST", "/store"), ("POST", "/update"),
+                 ("POST", "/pending"), ("POST", "/escape"), ("POST", "/revert"), ("POST", "/tab"), ("POST", "/window"):
                 if h["content-type"]?.hasPrefix("application/json") == true {
-                    let r = path == "/set" ? set(body) : path == "/confirm" ? confirm(body) : path == "/realtime" ? realtime(body) : path == "/switch" ? change(body) : path == "/update" ? lookForUpdate() : store(body)
+                    let r = path == "/set" ? set(body) : path == "/confirm" ? confirm(body) : path == "/realtime" ? realtime(body) : path == "/switch" ? change(body) : path == "/store" ? store(body) : path == "/update" ? { DispatchQueue.main.sync { lookForUpdate() }; return (200, ["ok": true]) }() : board(path, body)
                     code = r.0; json(r.1)
                 } else { code = 415; json(["error": "send application/json"]) }
-            default: code = 404; json(["error": "GET /, /state, /on, POST /set, /switch, /confirm, /realtime, /store, /update"])
+            default: code = 404; json(["error": "GET /, /state, /on, POST /set, /switch, /confirm, /realtime, /store, /update, /pending, /escape, /revert, /tab, /window"])
             }
         }
         let head = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"

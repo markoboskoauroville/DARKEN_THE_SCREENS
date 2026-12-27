@@ -18,9 +18,13 @@ final class States {
         return out
     }
     static func tooDark(_ v: Values) -> Bool {
-        let back = v["luminance"].map { $0 / 100 } ?? v["hardwareBrightness"] ?? 1
-        return (0.1 + 0.9 * back) * (v["softwareBrightness"] ?? 1) < 0.15 || !sunk(v).isEmpty
+        light(v) < 0.15 || !sunk(v).isEmpty
     }
+    static func light(_ v: Values) -> Double {
+        let back = v["luminance"].map { $0 / 100 } ?? v["hardwareBrightness"] ?? 1
+        return (0.1 + 0.9 * back) * (v["softwareBrightness"] ?? 1)
+    }
+    static let lights = picture.union(brightness)                  // every row that decides whether a screen can be seen
 
     private let file = ProcessInfo.processInfo.environment["DARKEN_STATES"].map { URL(fileURLWithPath: $0) }
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".darken/states.json")
@@ -55,6 +59,15 @@ final class States {
         }
     }
     private var live: URL { file.deletingLastPathComponent().appendingPathComponent("realtime") }
+
+    var tab: String? {
+        get { try? String(contentsOf: tabFile, encoding: .utf8) }
+        set {
+            try? FileManager.default.createDirectory(at: tabFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? newValue?.write(to: tabFile, atomically: true, encoding: .utf8)
+        }
+    }
+    private var tabFile: URL { file.deletingLastPathComponent().appendingPathComponent("tab") }
 
     var black: [String] {
         lock.lock(); defer { lock.unlock() }
