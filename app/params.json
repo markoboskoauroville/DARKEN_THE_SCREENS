@@ -1,0 +1,611 @@
+{
+ "screens": [
+  {
+   "name": "BENQ",
+   "params": [
+    {
+     "id": "luminance",
+     "name": "Brightness",
+     "group": "HARDWARE",
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "home": 100,
+     "read": [
+      "/opt/homebrew/bin/m1ddc",
+      "display",
+      "1",
+      "get",
+      "luminance"
+     ],
+     "write": [
+      "/opt/homebrew/bin/m1ddc",
+      "display",
+      "1",
+      "set",
+      "luminance",
+      "{value}"
+     ]
+    },
+    {
+     "id": "contrast",
+     "name": "Contrast",
+     "group": "HARDWARE",
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "home": 50,
+     "read": [
+      "/opt/homebrew/bin/m1ddc",
+      "display",
+      "1",
+      "get",
+      "contrast"
+     ],
+     "write": [
+      "/opt/homebrew/bin/m1ddc",
+      "display",
+      "1",
+      "set",
+      "contrast",
+      "{value}"
+     ]
+    },
+    {
+     "id": "sharpness",
+     "name": "Sharpness",
+     "group": "HARDWARE",
+     "min": 0,
+     "max": 10,
+     "step": 1,
+     "home": 6,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-ddc",
+      "-vcp=0x87"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-ddc",
+      "-vcp=0x87",
+      "-value={value}"
+     ]
+    },
+    {
+     "id": "softwareBrightness",
+     "name": "Software brightness",
+     "group": "SOFTWARE",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "home": 1,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-softwareBrightness"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-softwareBrightness={value}"
+     ]
+    },
+    {
+     "id": "softwareContrast",
+     "name": "Software contrast",
+     "group": "SOFTWARE",
+     "min": -0.9,
+     "max": 0.9,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-contrast"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-contrast={value}"
+     ]
+    },
+    {
+     "id": "gamma",
+     "name": "Gamma",
+     "group": "SOFTWARE",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-gamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-gamma={value}"
+     ]
+    },
+    {
+     "id": "gain",
+     "name": "Gain",
+     "group": "SOFTWARE",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-gain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-gain={value}"
+     ]
+    },
+    {
+     "id": "rGamma",
+     "name": "Red gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-rGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-rGamma={value}"
+     ]
+    },
+    {
+     "id": "gGamma",
+     "name": "Green gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-gGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-gGamma={value}"
+     ]
+    },
+    {
+     "id": "bGamma",
+     "name": "Blue gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-bGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-bGamma={value}"
+     ]
+    },
+    {
+     "id": "temperature",
+     "name": "Colour temperature",
+     "group": "COLOUR",
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-temperature"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-temperature={value}"
+     ]
+    },
+    {
+     "id": "rGain",
+     "name": "Red gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-rGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-rGain={value}"
+     ]
+    },
+    {
+     "id": "gGain",
+     "name": "Green gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-gGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-gGain={value}"
+     ]
+    },
+    {
+     "id": "bGain",
+     "name": "Blue gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-bGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-bGain={value}"
+     ]
+    },
+    {
+     "id": "quantization",
+     "name": "Quantization",
+     "group": "COLOUR",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "home": 1,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=BenQ LCD",
+      "-quantization"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=BenQ LCD",
+      "-quantization={value}"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "MACBOOK PRO",
+   "params": [
+    {
+     "id": "hardwareBrightness",
+     "name": "Brightness",
+     "group": "HARDWARE",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "home": 1,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-hardwareBrightness"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-hardwareBrightness={value}"
+     ]
+    },
+    {
+     "id": "softwareBrightness",
+     "name": "Software brightness",
+     "group": "SOFTWARE",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "home": 1,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-softwareBrightness"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-softwareBrightness={value}"
+     ]
+    },
+    {
+     "id": "softwareContrast",
+     "name": "Software contrast",
+     "group": "SOFTWARE",
+     "min": -0.9,
+     "max": 0.9,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-contrast"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-contrast={value}"
+     ]
+    },
+    {
+     "id": "gamma",
+     "name": "Gamma",
+     "group": "SOFTWARE",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-gamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-gamma={value}"
+     ]
+    },
+    {
+     "id": "gain",
+     "name": "Gain",
+     "group": "SOFTWARE",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-gain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-gain={value}"
+     ]
+    },
+    {
+     "id": "rGamma",
+     "name": "Red gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-rGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-rGamma={value}"
+     ]
+    },
+    {
+     "id": "gGamma",
+     "name": "Green gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-gGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-gGamma={value}"
+     ]
+    },
+    {
+     "id": "bGamma",
+     "name": "Blue gamma",
+     "group": "COLOUR",
+     "min": -0.8,
+     "max": 0.8,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-bGamma"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-bGamma={value}"
+     ]
+    },
+    {
+     "id": "temperature",
+     "name": "Colour temperature",
+     "group": "COLOUR",
+     "min": -0.5,
+     "max": 0.5,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-temperature"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-temperature={value}"
+     ]
+    },
+    {
+     "id": "rGain",
+     "name": "Red gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-rGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-rGain={value}"
+     ]
+    },
+    {
+     "id": "gGain",
+     "name": "Green gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-gGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-gGain={value}"
+     ]
+    },
+    {
+     "id": "bGain",
+     "name": "Blue gain (software)",
+     "group": "COLOUR",
+     "min": -1,
+     "max": 1,
+     "step": 0.01,
+     "home": 0,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-bGain"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-bGain={value}"
+     ]
+    },
+    {
+     "id": "quantization",
+     "name": "Quantization",
+     "group": "COLOUR",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "home": 1,
+     "read": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "get",
+      "-originalName=Color LCD",
+      "-quantization"
+     ],
+     "write": [
+      "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay",
+      "set",
+      "-originalName=Color LCD",
+      "-quantization={value}"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screen Brightness</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23e8a07a' stroke-width='2.5'%3E%3Crect x='3' y='5' width='26' height='18' rx='3'/%3E%3Cpath d='M11 28h10'/%3E%3C/svg%3E">
+<style>
+/* the COPPER skin of Application Audio Mixer (Skins.swift, App.swift Fader, SkinFaderCap, Honeycomb.swift): same colours, sizes, type */
+:root{--bg1:#1d1d1f;--bg2:#111113;--p1:#2b2b2e;--p2:#202022;--well:#0c0c0e;--line:rgba(255,255,255,.07);--ink:#e4e2e0;--dim:#8f8f94;
+ --accent:#e8a07a;--accent2:#f2c0a2;--clip:#ff4a3a;--cap1:#3b3b3f;--cap2:#151517;
+ --round:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;--sans:system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--bg2);color-scheme:dark}
+body{margin:0;min-height:100vh;color:var(--ink);font:300 11px var(--sans);-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='33' height='57.16'%3E%3Cpath d='M16.5 0V9.53L0 19.05V38.1L16.5 47.63L33 38.1V19.05L16.5 9.53M16.5 47.63V57.16' fill='none' stroke='%23eee8e2' stroke-opacity='.05' stroke-width='.8'/%3E%3C/svg%3E"),linear-gradient(var(--bg1),var(--bg2))}
+main{max-width:460px;margin:0 auto;padding:12px}
+header{display:flex;align-items:baseline;gap:8px;padding:0 4px 10px;font:600 12px var(--round);letter-spacing:.5px;text-transform:uppercase}
+header span{color:var(--dim)}
+#version{padding:0;border:0;background:none;color:var(--dim);font:inherit;letter-spacing:inherit;cursor:pointer}
+#version:hover{color:var(--accent2);text-decoration:underline}
+nav{display:flex;gap:18px;margin-left:auto}
+.tab{padding:2px 0;border:0;background:none;color:var(--dim);font:inherit;letter-spacing:inherit;text-underline-offset:5px;cursor:pointer}
+.tab:hover{color:var(--accent2);text-decoration:underline}
+.tab[aria-selected=true]{color:var(--accent);text-decoration:underline}
+#states{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:0 4px}
+#states button{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:linear-gradient(var(--p1),var(--p2));color:#fff;font:600 11px var(--round);letter-spacing:.5px;cursor:pointer}
+#states button:hover{border-color:var(--accent2)}
+#states button:disabled{opacity:.45;cursor:default}
+.state[aria-pressed=true]{color:#33D17A!important;border-color:#33D17A!important}
+#store{margin-left:auto}
+#note.good{color:var(--ink)}
+#note{margin:0 4px 10px;color:var(--clip);font-size:12px}
+section{margin-bottom:8px;padding:9px 8px 10px;border:1px solid var(--line);border-radius:8px;
+ background:radial-gradient(120px at 50% 100%,rgba(232,160,122,.09),transparent),linear-gradient(var(--p1),var(--p2))}
+h2{margin:0 0 8px 4px;font:600 10px var(--round);letter-spacing:.5px;color:var(--dim)}
+.strips{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 0}
+.strip{display:flex;flex-direction:column;align-items:center;gap:6px}
+output{display:block;width:70px;height:20px;border-radius:3px;background:var(--well);color:var(--accent);font:300 12px/20px var(--sans);font-variant-numeric:tabular-nums;text-align:center}
+.fader{position:relative;width:66px;height:154px;touch-action:none;cursor:pointer;outline:none}
+.fader:before{content:"";position:absolute;left:15px;top:17px;bottom:17px;width:5px;border-radius:2.5px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.mark{position:absolute;left:35px;display:flex;align-items:center;gap:2px;height:12px;margin-top:-6px;color:var(--dim);font-size:8px;white-space:nowrap;transition:color .35s,text-shadow .35s}
+.mark i{width:5px;height:1px;background:currentColor;opacity:.7}
+.mark.strong{color:var(--accent)}.mark.strong i{width:8px;opacity:1}
+.mark.on{color:#fff;text-shadow:0 0 5px var(--tint);transition-duration:.05s}.mark.on i{width:10px;height:2px;background:var(--tint);opacity:1}
+.cap{position:absolute;left:2px;top:0;width:30px;height:34px;border-radius:6px;background:linear-gradient(var(--cap1),var(--cap2));box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 2px 3px rgba(0,0,0,.6)}
+.cap:after{content:"";position:absolute;left:5px;top:15.5px;width:20px;height:3px;border-radius:2px;background:var(--tint)}
+.fader:focus-visible .cap{box-shadow:inset 0 0 0 1px var(--accent2),0 2px 3px rgba(0,0,0,.6)}
+.name{display:grid;place-items:center;width:84px;height:34px;border-radius:4px;background:var(--tint);color:#161413;font:600 10px/1.1 var(--round);letter-spacing:.1px;text-align:center;text-transform:uppercase}
+.strip.off{opacity:.35}.strip.off .fader{pointer-events:none}
+</style>
+</head>
+<body>
+<main>
+<header>Screens <button id="version" title="Look for a newer version and install it">{{VERSION}}</button> <span id="update" role="status"></span><nav role="tablist">{{TABS}}</nav></header>
+<div id="states"><button class="state" data-state="DARK" aria-pressed="false">DARK</button><button class="state" data-state="LIGHT" aria-pressed="false">LIGHT</button><button id="store" disabled>STORE AS DEFAULT</button></div>
+<p id="note" role="status" hidden></p>
+{{SCREENS}}
+</main>
+<script>
+'use strict';
+const TINTS=['#e8a07a','#cc7a57','#f2c2a3','#9e9ea6','#b8664d','#dbb394'];   // the mixer's strip colours
+const note=document.getElementById('note'),tabs=[...document.querySelectorAll('.tab')],faders=new Map();
+const say=(t,good)=>{note.textContent=t;note.hidden=!t;note.className=good?'good':''};
+const GONE='Screen Brightness does not answer. Is the app running?';
+const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+
+function Fader(el){
+  const {screen,id}=el.dataset,min=+el.dataset.min,max=+el.dataset.max,step=+el.dataset.step;
+  const strip=el.parentNode,out=strip.querySelector('output'),home=min<0?0:null;
+  const text=v=>step>=1?String(v):min<0?(v>0?'+':v<0?'\u2212':'')+Math.abs(v).toFixed(2):Math.round(v*100)+' %';
+  const pos=v=>(v-min)/(max-min),snap=v=>+(Math.min(max,Math.max(min,Math.round(v/step)*step)).toFixed(4));
+  let value=null,want=null,busy=false,drag=false,tap=0,from=0,moved=0;
+  const marks=[1,.75,.5,.25,0].map(p=>{
+    const v=min+(max-min)*p,m=document.createElement('div');
+    m.className='mark'+(v===home?' strong':'');m.style.top=`calc(17px + (100% - 34px)*${1-p})`;
+    m.innerHTML='<i></i>';m.append(step>=1?String(v):min<0?(v>0?'+':v<0?'\u2212':'')+(+Math.abs(v).toFixed(2)):String(v*100));
+    el.append(m);return{m,p};
+  });
+  const cap=document.createElement('div');cap.className='cap';el.append(cap);
+  const draw=()=>{
+    strip.classList.toggle('off',value===null);
+    out.textContent=value===null?'no answer':text(value);
+    const p=value===null?0:pos(value),h=el.clientHeight-34;
+    cap.style.top=`calc((100% - 34px)*${1-p})`;
+    if(value!==null){el.setAttribute('aria-valuenow',value);el.setAttribute('aria-valuetext',text(value))}
+    for(const k of marks)k.m.classList.toggle('on',drag&&Math.abs(k.p-p)*h<3.5);
+  };
+  // one write on its way per fader; the newest value follows when it is back, so a fast hand never leaves a queue
+  async function send(){
+    if(busy)return;busy=true;
+    while(want!==null){
+      const v=want;want=null;
+      try{
+        const r=await post('/set',{screen,id,value:v});
+        say(r.ok?'':el.getAttribute('aria-label')+': '+(await r.json()).error);
+      }catch{say(GONE)}
+    }
+    busy=false;
+  }
+  const quiet=()=>!busy&&!drag;
+  const move=v=>{v=snap(v);if(value===null||v===value)return;value=want=v;moved=performance.now();draw();send()};
+  const at=e=>{const b=el.getBoundingClientRect();return min+(max-min)*Math.min(1,Math.max(0,1-(e.clientY-b.top-17)/(b.height-34)))};
+  el.addEventListener('pointerdown',e=>{if(e.button)return;el.setPointerCapture(e.pointerId);drag=true;from=e.clientY;move(at(e));draw()});
+  el.addEventListener('pointermove',e=>{if(drag)move(at(e))});
+  el.addEventListener('pointerup',e=>{                      // a double click puts the fader back home, as in the mixer
+    if(!drag)return;drag=false;draw();
+    if(home===null||Math.abs(e.clientY-from)>=3)return;
+    if(e.timeStamp-tap<400){move(home);tap=0}else tap=e.timeStamp;
+  });
+  el.addEventListener('pointercancel',()=>{drag=false;draw()});
+  el.addEventListener('keydown',e=>{
+    const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1,PageUp:10,PageDown:-10}[e.key];
+    if(!d||value===null)return;e.preventDefault();move(value+d*step);
+  });
+  el.setAttribute('aria-orientation','vertical');el.setAttribute('aria-valuemin',min);el.setAttribute('aria-valuemax',max);
+  out.textContent='\u2026';strip.classList.add('off');
+  return{quiet,show(v,asked){if(drag||busy||moved>asked)return;value=v;draw()}};
+}
+
+// the two states: which one is on, and the key or another page may change it, so the page asks once a second while it is seen
+const store=document.getElementById('store'),states=[...document.querySelectorAll('.state')];
+let state=null,rev=null,working=false;
+function showState(s){state=s;for(const b of states)b.setAttribute('aria-pressed',b.dataset.state===s);store.disabled=working||!s}
+async function follow(always){
+  if(document.hidden&&!always)return;
+  try{
+    const j=await(await fetch('/on')).json(),was=rev;
+    if(state!==null&&j.state!==state)say('');
+    showState(j.state);rev=j.rev;document.getElementById('update').textContent=j.update||'';
+    if(was!==null&&was!==rev)await read();
+  }catch{showState(null);say(GONE)}
+}
+async function act(path,body){
+  if(working)return;working=true;showState(state);say('');
+  try{
+    const r=await post(path,body),j=await r.json();
+    if(!r.ok)say(j.error);else if(j.said)say(j.said,true);
+  }catch{say(GONE)}
+  working=false;await follow(true);
+}
+document.getElementById('version').onclick=()=>post('/update',{}).catch(()=>say(GONE));
+for(const b of states)b.onclick=()=>act('/switch',{to:b.dataset.state});
+store.onclick=async()=>{
+  const screen=tabs.find(t=>t.getAttribute('aria-selected')==='true').dataset.screen,shown=state;
+  while([...faders.values()].some(f=>!f.quiet()))await new Promise(r=>setTimeout(r,50));      // the last fader move first
+  act('/store',{screen,state:shown});
+};
+
+function open(name){
+  if(!tabs.some(t=>t.dataset.screen===name))name=tabs[0].dataset.screen;
+  for(const t of tabs)t.setAttribute('aria-selected',t.dataset.screen===name);
+  for(const s of document.querySelectorAll('.screen'))s.hidden=s.dataset.screen!==name;
+  try{localStorage.tab=name}catch{}
+  store.title=`Keep every ${name} fader as it is now in the state that is on`;
+}
+async function read(){
+  const asked=performance.now();
+  try{
+    const j=await(await fetch('/state')).json();
+    for(const s of j.screens)for(const p of s.params)faders.get(s.name+'/'+p.id)?.show(p.value,asked);
+    if(note.textContent===GONE)say('');document.body.dataset.ready='1';
+  }catch{say(GONE)}
+}
+const names=[...new Set([...document.querySelectorAll('.name')].map(n=>n.textContent))];          // one name, one colour, on both tabs
+for(const el of document.querySelectorAll('.fader')){
+  el.parentNode.style.setProperty('--tint',TINTS[names.indexOf(el.getAttribute('aria-label'))%TINTS.length]);
+  faders.set(el.dataset.screen+'/'+el.dataset.id,Fader(el));
+}
+for(const t of tabs)t.onclick=()=>open(t.dataset.screen);
+let last='';try{last=localStorage.tab}catch{}
+open(last);read();follow(true);setInterval(()=>follow(),1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){read();follow()}});   // the monitor's own buttons may have changed it meanwhile
+</script>
+</body>
+</html>
