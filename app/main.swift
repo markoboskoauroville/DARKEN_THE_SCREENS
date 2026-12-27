@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-let VERSION = 14
+let VERSION = 15
 let NAME = "Screen Brightness Darkening the Screen (Mantra)"
 let APP_NAME = NAME
 
@@ -17,42 +17,73 @@ enum Ink {
 final class Darkness {
     static let shared = Darkness()
     private let lock = NSLock()
-    private var _dark = false, _turn = 0, _rev = Int(Date().timeIntervalSince1970)
+    private var _dark = false, _rev = Int(Date().timeIntervalSince1970)
     private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
     var dark: Bool { locked { _dark } }
     var rev: Int { locked { _rev } }                               // grows when a state is on the screens: the open page reads them again
     let screens = DispatchQueue(label: "darkness.screens")         // one state at a time goes to the screens, or is stored
     var changed: () -> Void = {}
     var keyboard = true                                            // false: the G815 keyboard is left alone (--page-only)
-    static let tool = "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay"
+    static let tool = ProcessInfo.processInfo.environment["DARKEN_BETTERDISPLAY"] ?? "/Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay"
 
-    func toggle() { go(dark: !dark) }
-
-    func go(dark: Bool) {
-        let turn = locked { () -> Int in _dark = dark; _turn += 1; return _turn }
-        if keyboard { G815.night(dark) }
+    func toggle() {
         screens.async {
-            guard self.locked({ self._turn == turn }) else { return }      // he pressed again meanwhile
-            Darkness.apply(dark: dark)
-            self.locked { self._rev += 1 }
-            if !dark {
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { if Darkness.mendContrast() { self.locked { self._rev += 1 } } }
-            }
+            let dark = !self.dark && !Page.shared.tooDark()
+            self.put(dark, black: true)
         }
-        changed()
     }
 
-    private static func apply(dark: Bool) {
-        var jobs: [() -> Void] = []
-        for (tag, _, name) in displays() {
-            if let s = Page.shared.screens.first(where: { $0.display == name }), States.shared.knows(s) {
-                let v = States.shared.values(dark: dark, s)
-                for p in s.params { if let x = v[p.id] { jobs.append { if !Page.shared.write(p, x) { G815.log("\(s.name) did not take \(p.id) \(x)") } } } }
-            } else {
-                for kind in ["hardwareBrightness", "softwareBrightness"] { jobs.append { run(["set", "-tagID=\(tag)", "-\(kind)=\(dark ? 0 : 1)"], wait: true) } }
-            }
+    func confirm(_ dark: Bool?, _ moved: [String: States.Values]) -> [String] {
+        screens.sync {
+            if let dark { return self.put(dark, moved) }
+            let failed = Darkness.write(moved)
+            self.locked { self._rev += 1 }
+            return failed
         }
-        DispatchQueue.concurrentPerform(iterations: jobs.count) { jobs[$0]() }
+    }
+
+    @discardableResult private func put(_ dark: Bool, _ moved: [String: States.Values] = [:], black: Bool = false) -> [String] {
+        locked { _dark = dark }
+        if keyboard { G815.night(dark) }
+        DispatchQueue.main.async { self.changed() }
+        let failed = Darkness.apply(dark: dark, moved, black: black)
+        locked { _rev += 1 }
+        if !dark {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { if Darkness.mendContrast() { self.locked { self._rev += 1 } } }
+        }
+        return failed
+    }
+
+    @discardableResult private static func apply(dark: Bool, _ moved: [String: States.Values] = [:], black: Bool = false) -> [String] {
+        let there = displays()
+        let known = Page.shared.screens.filter { s in there.isEmpty || there.contains { $0.2 == s.display } }
+        let others = there.filter { d in !Page.shared.screens.contains { $0.display == d.2 } }
+        for (tag, _, _) in others { for kind in ["hardwareBrightness", "softwareBrightness"] { run(["set", "-tagID=\(tag)", "-\(kind)=\(dark ? 0 : 1)"], wait: true) } }
+        var all = moved
+        for s in known { all[s.name] = States.shared.values(dark: dark, s, black: black).merging(moved[s.name] ?? [:]) { $1 } }
+        var failed = write(all)
+        if !dark {
+            var lift: [String: States.Values] = [:]
+            for s in known {
+                let sunk = States.sunk(Page.shared.read(s, States.picture)).filter { moved[s.name]?[$0] == nil }
+                for p in s.params where sunk.contains(p.id) { lift[s.name, default: [:]][p.id] = p.home }
+            }
+            failed += write(lift)
+        }
+        return failed
+    }
+
+    private static func write(_ values: [String: States.Values]) -> [String] {
+        let jobs = Page.shared.screens.flatMap { s in s.params.compactMap { p in values[s.name]?[p.id].map { (s, p, $0) } } }
+        var failed: [String] = []
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+            let (s, p, x) = jobs[i]
+            if Page.shared.write(p, x) { return }
+            G815.log("\(s.name) did not take \(p.id) \(x)")
+            lock.lock(); failed.append("\(s.name) \(p.name)"); lock.unlock()
+        }
+        return failed
     }
 
     func fullLight() {
@@ -166,11 +197,14 @@ enum G815 {
 final class HotKey {
     static var handler: () -> Void = {}
     private var ref: EventHotKeyRef?
-    init?(code: UInt32, mods: UInt32) {
+    private static let listen: Void = {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in DispatchQueue.main.async { HotKey.handler() }; return noErr },
                             1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x44524B4E), id: 1)            // 'DRKN'
+    }()
+    init?(code: UInt32, mods: UInt32, id n: UInt32) {
+        _ = HotKey.listen
+        let id = EventHotKeyID(signature: OSType(0x44524B4E), id: n)            // 'DRKN'
         guard RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
     }
 }
@@ -235,7 +269,7 @@ final class Window: NSObject {
         top.spacing = 10
 
         let key = wrapping(keyOK
-            ? "⌃⌥⌘F1 goes between DARK and LIGHT as you stored them on the slider page (until then completely dark and full light). VNC still sees the picture."
+            ? "⌃⌥⌘F1 or ⌃⌥F1 goes between DARK and LIGHT as you stored them on the slider page (until then completely dark and full light). From a screen too dark to see it always gives LIGHT."
             : "⌃⌥⌘F1 is taken by another app, so the key does nothing. The button below still works.")
         if !keyOK { key.textColor = Ink.red }
         state.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
@@ -296,7 +330,7 @@ final class Window: NSObject {
 
 final class Delegate: NSObject, NSApplicationDelegate {
     var win: Window!
-    var hotkey: HotKey?
+    var hotkey: HotKey?, second: HotKey?
     func applicationDidFinishLaunching(_ n: Notification) {
         let arg = CommandLine.arguments
         if let i = arg.firstIndex(of: "--icon"), i + 1 < arg.count { exit(MenuIcon.picture(to: arg[i + 1]) ? 0 : 1) }
@@ -310,7 +344,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
         G815.listen()
         HotKey.handler = { Darkness.shared.toggle() }
-        hotkey = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey | cmdKey))
+        hotkey = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey | cmdKey), id: 1)
+        second = HotKey(code: UInt32(kVK_F1), mods: UInt32(controlKey | optionKey), id: 2)     // he says it both ways
+        if second == nil { G815.log("⌃⌥F1 is taken by another app; ⌃⌥⌘F1 works") }
         win = Window(keyOK: hotkey != nil)
         if let i = CommandLine.arguments.firstIndex(of: "--shot"), i + 1 < CommandLine.arguments.count {
             let w = win.window, v = w.contentView!

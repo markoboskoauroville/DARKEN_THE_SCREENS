@@ -7,6 +7,20 @@ final class States {
     static let minContrast = 30.0                                  // under it Darkness.mendContrast puts the BenQ back to 50
     static let floor = 0.1                                         // a stored MacBook never has both its brightnesses under this
     private static let brightness: Set = ["luminance", "hardwareBrightness", "softwareBrightness"]
+    static let seen = 0.3                                          // software brightness of the page's DARK until he stores his own
+
+    static let picture: Set = ["contrast", "softwareContrast", "gain", "rGain", "gGain", "bGain"]
+    static func sunk(_ v: Values) -> Set<String> {
+        var out = Set(["softwareContrast", "gain"].filter { (v[$0] ?? 0) < -0.45 })
+        if let c = v["contrast"], c < minContrast { out.insert("contrast") }
+        let colours = ["rGain", "gGain", "bGain"]
+        if colours.allSatisfy({ (v[$0] ?? 0) < -0.45 }) { out.formUnion(colours) }
+        return out
+    }
+    static func tooDark(_ v: Values) -> Bool {
+        let back = v["luminance"].map { $0 / 100 } ?? v["hardwareBrightness"] ?? 1
+        return (0.1 + 0.9 * back) * (v["softwareBrightness"] ?? 1) < 0.15 || !sunk(v).isEmpty
+    }
 
     private let file = ProcessInfo.processInfo.environment["DARKEN_STATES"].map { URL(fileURLWithPath: $0) }
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".darken/states.json")
@@ -23,15 +37,37 @@ final class States {
         for (state, screens) in s {
             for screen in Page.shared.screens { if let v = screens[screen.name] { stored[state, default: [:]][screen.name] = States.safe(screen, v) } }
         }
+        for screen in Page.shared.screens {
+            guard var v = stored["LIGHT"]?[screen.name], States.tooDark(v) else { continue }
+            let lift = States.sunk(v).union(States.brightness)
+            for p in screen.params where lift.contains(p.id) { v[p.id] = p.home }
+            stored["LIGHT"]?[screen.name] = v
+        }
     }
 
-    func values(dark: Bool, _ screen: Page.Screen) -> Values {
+    var realtime: Bool {
+        get { FileManager.default.fileExists(atPath: live.path) }
+        set {
+            if newValue {
+                try? FileManager.default.createDirectory(at: live.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? Data().write(to: live)
+            } else { try? FileManager.default.removeItem(at: live) }
+        }
+    }
+    private var live: URL { file.deletingLastPathComponent().appendingPathComponent("realtime") }
+
+    var black: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return (stored["DARK"] ?? [:]).filter { ($0.value["softwareBrightness"] ?? 1) < 0.05 }.keys.sorted()
+    }
+
+    func values(dark: Bool, _ screen: Page.Screen, black: Bool = false) -> Values {
         lock.lock(); defer { lock.unlock() }
         if let v = stored[States.name(dark)]?[screen.name] { return v }
         var v = Values()
         let other = stored[States.name(!dark)]?[screen.name]
         for p in screen.params {
-            if States.brightness.contains(p.id) { v[p.id] = dark ? 0 : p.home } else if other?[p.id] != nil { v[p.id] = p.home }
+            if States.brightness.contains(p.id) { v[p.id] = !dark ? p.home : p.id == "softwareBrightness" && !black ? States.seen : 0 } else if other?[p.id] != nil { v[p.id] = p.home }
         }
         return v
     }
@@ -40,11 +76,6 @@ final class States {
         lock.lock(); defer { lock.unlock() }
         let kept = stored[States.name(dark)]?[screen.name] ?? [:]
         return Dictionary(uniqueKeysWithValues: screen.params.map { ($0.id, kept[$0.id] ?? $0.home) })
-    }
-
-    func knows(_ screen: Page.Screen) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return stored.values.contains { $0[screen.name] != nil }
     }
 
     func store(dark: Bool, _ screen: Page.Screen, _ v: Values) -> Values? {

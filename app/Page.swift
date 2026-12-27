@@ -79,6 +79,17 @@ final class Page {
         return values
     }
 
+    func read(_ s: Screen, _ ids: Set<String>) -> States.Values {
+        let rows = s.params.filter { ids.contains($0.id) }
+        var v = States.Values()
+        for (p, x) in zip(rows, read(rows)) { if let x { v[p.id] = x } }
+        return v
+    }
+
+    func tooDark() -> Bool {
+        screens.contains { States.tooDark(read($0, States.picture.union(["luminance", "hardwareBrightness", "softwareBrightness"]))) }
+    }
+
     func write(_ p: Param, _ v: Double) -> Bool {
         let text = p.step >= 1 ? String(Int(v.rounded())) : String(format: "%.4f", v)
         return run(p.write.map { $0.replacingOccurrences(of: "{value}", with: text) }) != nil
@@ -95,9 +106,11 @@ final class Page {
         }]
     }
 
+    private static func number(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue ?? (x as? String).flatMap(Double.init) }
+
     private func set(_ body: Data) -> (Int, [String: Any]) {
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let screen = j["screen"] as? String, let id = j["id"] as? String, let v = (j["value"] as? NSNumber)?.doubleValue
+              let screen = j["screen"] as? String, let id = j["id"] as? String, let v = Page.number(j["value"])
         else { return (400, ["error": "send {screen, id, value}"]) }
         guard let p = screens.first(where: { $0.name == screen })?.params.first(where: { $0.id == id })
         else { return (404, ["error": "no such screen or id"]) }
@@ -133,15 +146,40 @@ final class Page {
         }
         let dark = Darkness.shared.dark
         let defaults = Dictionary(uniqueKeysWithValues: screens.map { ($0.name, States.shared.defaults(dark: dark, $0)) })
-        return ["state": States.name(dark), "rev": Darkness.shared.rev, "states": all, "defaults": defaults, "update": update]
+        return ["state": States.name(dark), "rev": Darkness.shared.rev, "states": all, "defaults": defaults, "update": update,
+                "realtime": States.shared.realtime, "black": States.shared.black, "version": VERSION]
     }
 
     private func change(_ body: Data) -> (Int, [String: Any]) {
         guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let to = j["to"] as? String, ["DARK", "LIGHT"].contains(to)
         else { return (400, ["error": "send {to: DARK or LIGHT}"]) }
-        DispatchQueue.main.sync { Darkness.shared.go(dark: to == "DARK") }
-        Darkness.shared.screens.sync {}                            // answered when it is on the screens
+        _ = Darkness.shared.confirm(to == "DARK", [:])
         return (200, ["state": States.name(Darkness.shared.dark), "rev": Darkness.shared.rev])
+    }
+
+    private func confirm(_ body: Data) -> (Int, [String: Any]) {
+        let wrong = (400, ["error": "send {to: DARK or LIGHT, values: {screen: {id: value}}}"] as [String: Any])
+        guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return wrong }
+        let to = j["to"] as? String
+        if j["to"] != nil, to != "DARK", to != "LIGHT" { return wrong }
+        var moved: [String: States.Values] = [:]
+        for (screen, rows) in j["values"] as? [String: [String: Any]] ?? [:] {
+            for (id, x) in rows {
+                guard let p = screens.first(where: { $0.name == screen })?.params.first(where: { $0.id == id }) else { return (404, ["error": "no such screen or id"]) }
+                guard let v = Page.number(x), v.isFinite, v >= p.min - 1e-9, v <= p.max + 1e-9 else { return (400, ["error": "\(p.name): \(p.min) to \(p.max)"]) }
+                moved[screen, default: [:]][id] = v
+            }
+        }
+        guard to != nil || !moved.isEmpty else { return wrong }
+        let failed = Darkness.shared.confirm(to.map { $0 == "DARK" }, moved)
+        return failed.isEmpty ? (200, ["state": States.name(Darkness.shared.dark), "rev": Darkness.shared.rev])
+            : (502, ["error": "did not take the value: " + failed.sorted().joined(separator: ", ")])
+    }
+
+    private func realtime(_ body: Data) -> (Int, [String: Any]) {
+        guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let on = j["on"] as? Bool else { return (400, ["error": "send {on: true or false}"]) }
+        States.shared.realtime = on
+        return (200, ["realtime": States.shared.realtime])
     }
 
     private func store(_ body: Data) -> (Int, [String: Any]) {
@@ -160,6 +198,7 @@ final class Page {
             if let c = v["contrast"], c < States.minContrast {
                 return (400, ["error": "contrast \(Int(c)) is under \(Int(States.minContrast)), nothing stored: the app takes that for a fault and puts it back to 50"])
             }
+            if !dark, States.tooDark(v) { return (400, ["error": "\(name) is too dark to be LIGHT, nothing stored: LIGHT is the way back"]) }
             guard let kept = States.shared.store(dark: dark, s, v) else { return (500, ["error": "the file could not be written, nothing stored"]) }
             var said = "\(name) stored in \(state)"
             if kept != v { said += ", with software brightness \(Int(States.floor * 100)) % so that the screen is never black" }
@@ -229,12 +268,14 @@ final class Page {
                 if let p = html() { out = p; type = "text/html; charset=utf-8" } else { code = 500; json(["error": "page.html is missing"]) }
             case ("GET", "/state"): json(state())
             case ("GET", "/on"): json(on())
-            case ("POST", "/set"), ("POST", "/switch"), ("POST", "/store"), ("POST", "/update"):
+            case ("POST", "/set") where h["origin"] != nil && !States.shared.realtime:      // a page open since before v15
+                code = 409; json(["error": "REAL TIME is off, reload the page"])
+            case ("POST", "/set"), ("POST", "/switch"), ("POST", "/confirm"), ("POST", "/realtime"), ("POST", "/store"), ("POST", "/update"):
                 if h["content-type"]?.hasPrefix("application/json") == true {
-                    let r = path == "/set" ? set(body) : path == "/switch" ? change(body) : path == "/update" ? lookForUpdate() : store(body)
+                    let r = path == "/set" ? set(body) : path == "/confirm" ? confirm(body) : path == "/realtime" ? realtime(body) : path == "/switch" ? change(body) : path == "/update" ? lookForUpdate() : store(body)
                     code = r.0; json(r.1)
                 } else { code = 415; json(["error": "send application/json"]) }
-            default: code = 404; json(["error": "GET /, /state, /on, POST /set, /switch, /store, /update"])
+            default: code = 404; json(["error": "GET /, /state, /on, POST /set, /switch, /confirm, /realtime, /store, /update"])
             }
         }
         let head = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"

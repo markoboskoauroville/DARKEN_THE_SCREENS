@@ -24,13 +24,18 @@ nav{display:flex;gap:18px;margin-left:auto}
 .tab{padding:2px 0;border:0;background:none;color:var(--dim);font:inherit;letter-spacing:inherit;text-underline-offset:5px;cursor:pointer}
 .tab:hover{color:var(--accent2);text-decoration:underline}
 .tab[aria-selected=true]{color:var(--accent);text-decoration:underline}
-#states{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:0 4px}
-#states button{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:linear-gradient(var(--p1),var(--p2));color:#fff;font:600 11px var(--round);letter-spacing:.5px;cursor:pointer}
-#states button:hover{border-color:var(--accent2)}
-#states button:disabled{opacity:.45;cursor:default}
+#states,#apply{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:0 4px}
+#states button,#apply button{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:linear-gradient(var(--p1),var(--p2));color:#fff;font:600 11px var(--round);letter-spacing:.5px;cursor:pointer}
+#states button:hover,#apply button:hover{border-color:var(--accent2)}
+#states button:disabled,#apply button:disabled{opacity:.45;cursor:default}
 .state[aria-pressed=true]{color:#33D17A!important;border-color:#33D17A!important}
-#store{margin-left:auto}
+.state.next{color:#e9853b!important;border-color:#e9853b!important;border-style:dashed!important}
+#store,#confirm{margin-left:auto}
+#realtime{color:var(--dim)!important}
+#realtime[aria-checked=true]{background:#e9853b!important;color:#161413!important}
+.strip.next output{color:#161413;background:#e9853b}
 #note.good{color:var(--ink)}
+#black{margin:0 4px 10px;color:var(--dim);font-size:12px}
 #note{margin:0 4px 10px;color:var(--clip);font-size:12px}
 section{margin-bottom:8px;padding:9px 8px 10px;border:1px solid var(--line);border-radius:8px;
  background:radial-gradient(120px at 50% 100%,rgba(232,160,122,.09),transparent),linear-gradient(var(--p1),var(--p2))}
@@ -57,6 +62,8 @@ output{display:block;width:70px;height:20px;border-radius:3px;background:var(--w
 <main>
 <header>Screens <button id="version" title="Look for a newer version and install it">{{VERSION}}</button> <span id="update" role="status"></span><nav role="tablist">{{TABS}}</nav></header>
 <div id="states"><button class="state" data-state="DARK" aria-pressed="false">DARK</button><button class="state" data-state="LIGHT" aria-pressed="false">LIGHT</button><button id="store" disabled>STORE AS DEFAULT</button></div>
+<div id="apply"><button id="realtime" role="switch" aria-checked="false" title="On: every move is on the screens at once. Off: nothing changes before CONFIRM">REAL TIME</button><button id="confirm" title="Potvrdi" disabled>CONFIRM</button></div>
+<p id="black" hidden></p>
 <p id="note" role="status" hidden></p>
 {{SCREENS}}
 </main>
@@ -74,7 +81,7 @@ function Fader(el){
   const text=v=>step>=1?String(v):min<0?(v>0?'+':v<0?'\u2212':'')+Math.abs(v).toFixed(2):Math.round(v*100)+' %';
   const pos=v=>(v-min)/(max-min),snap=v=>+(Math.min(max,Math.max(min,Math.round(v/step)*step)).toFixed(4));
   let def=+el.dataset.home;                                 // the default: this until he stores one, then the stored one
-  let value=null,want=null,busy=false,drag=false,press=null,tap=null,moved=0;
+  let value=null,real=null,next=false,want=null,busy=false,drag=false,press=null,tap=null,moved=0;
   const marks=[1,.75,.5,.25,0].map(p=>{
     const v=min+(max-min)*p,m=document.createElement('div');
     m.className='mark'+(v===neutral?' strong':'');m.style.top=`calc(17px + (100% - 34px)*${1-p})`;
@@ -83,7 +90,7 @@ function Fader(el){
   });
   const cap=document.createElement('div');cap.className='cap';el.append(cap);
   const draw=()=>{
-    strip.classList.toggle('off',value===null);
+    strip.classList.toggle('off',value===null);strip.classList.toggle('next',next);
     out.textContent=value===null?'no answer':text(value);
     const p=value===null?0:pos(value),h=el.clientHeight-34;
     cap.style.top=`calc((100% - 34px)*${1-p})`;
@@ -103,7 +110,7 @@ function Fader(el){
     busy=false;
   }
   const quiet=()=>!busy&&!drag&&!press;
-  const move=v=>{v=snap(v);if(value===null||v===value)return;value=want=v;moved=performance.now();draw();send()};
+  const move=v=>{v=snap(v);if(value===null||v===value)return;value=v;moved=performance.now();if(live)want=real=v;else next=v!==real;draw();if(live)send();else pending()};
   const at=e=>{const b=el.getBoundingClientRect();return min+(max-min)*Math.min(1,Math.max(0,1-(e.clientY-b.top-17)/(b.height-34)))};
   // a press writes nothing until it is known: moved 3 px = a drag, let go = a tap, held 500 ms = the default; so a long
   // press sends the default once and never the finger's own value first. A second tap on the same place = the default
@@ -133,18 +140,32 @@ function Fader(el){
   });
   el.setAttribute('aria-orientation','vertical');el.setAttribute('aria-valuemin',min);el.setAttribute('aria-valuemax',max);
   out.textContent='\u2026';strip.classList.add('off');
-  return{quiet,setDefault(v){def=v},show(v,asked){if(!quiet()||moved>asked)return;value=v;draw()}};
+  return{quiet,setDefault(v){def=v},show(v,asked){if(!quiet()||moved>asked)return;real=v;if(next)return;value=v;draw()},
+    // not live: a value shown and held back until CONFIRM
+    next:()=>next?value:null,preview(v){if(value===null)return;value=snap(v);next=value!==real;draw()},drop(){next=false;value=real;draw()},took(){if(next)real=value;next=false;draw()}};
 }
 
 // the two states: which one is on, and the key or another page may change it, so the page asks once a second while it is seen
 const store=document.getElementById('store'),states=[...document.querySelectorAll('.state')];
-let state=null,rev=null,working=false;
-function showState(s){state=s;for(const b of states)b.setAttribute('aria-pressed',b.dataset.state===s);store.disabled=working||!s}
+let state=null,rev=null,working=false,live=false,to=null,held={},version=null;      // to: DARK or LIGHT pressed, not confirmed
+const sw=document.getElementById('realtime'),go=document.getElementById('confirm'),black=document.getElementById('black');
+function pending(){
+  const some=to!==null||[...faders.values()].some(f=>f.next()!==null);
+  go.disabled=working||!some;store.disabled=working||!state||some;
+  for(const b of states)b.classList.toggle('next',b.dataset.state===to);
+}
+function drop(){to=null;for(const f of faders.values())f.drop();pending()}
+function setLive(on){if(on&&!live)drop();live=on;sw.setAttribute('aria-checked',on);document.body.dataset.realtime=on?'1':'0'}
+function showState(s){state=s;for(const b of states)b.setAttribute('aria-pressed',b.dataset.state===s);pending()}
 async function follow(always){
   if(document.hidden&&!always)return;
   try{
     const j=await(await fetch('/on')).json(),was=rev;
     if(state!==null&&j.state!==state)say('');
+    if(version!==null&&j.version!==version){location.reload();return}
+    version=j.version;held=j.states;
+    if(!working)setLive(j.realtime);
+    black.textContent=j.black.length?`DARK is stored black on ${j.black.join(' and ')}. \u2303\u2325\u2318F1 or LIGHT brings the light back.`:'';black.hidden=!j.black.length;
     showState(j.state);rev=j.rev;
     for(const s in j.defaults)for(const id in j.defaults[s])faders.get(s+'/'+id)?.setDefault(j.defaults[s][id]);
     document.getElementById('update').textContent=j.update||'';
@@ -155,12 +176,25 @@ async function act(path,body){
   if(working)return;working=true;showState(state);say('');
   try{
     const r=await post(path,body),j=await r.json();
-    if(!r.ok)say(j.error);else if(j.said)say(j.said,true);
+    if(!r.ok)say(j.error);else{if(j.said)say(j.said,true);if(path==='/confirm'){to=null;for(const f of faders.values())f.took()}}
   }catch{say(GONE)}
   working=false;await follow(true);
+  if(path==='/confirm')await read();
 }
+go.onclick=()=>{
+  const values={};
+  for(const[k,f]of faders){const v=f.next(),[s,id]=k.split('/');if(v!==null)(values[s]??={})[id]=v}
+  act('/confirm',to?{to,values}:{values});
+};
+sw.onclick=()=>act('/realtime',{on:!live});
 document.getElementById('version').onclick=()=>post('/update',{}).catch(()=>say(GONE));
-for(const b of states)b.onclick=()=>act('/switch',{to:b.dataset.state});
+for(const b of states)b.onclick=()=>{
+  if(live)return act('/switch',{to:b.dataset.state});
+  if(working)return;
+  drop();to=b.dataset.state;
+  for(const s in held[to])for(const id in held[to][s])faders.get(s+'/'+id)?.preview(held[to][s][id]);
+  pending();
+};
 store.onclick=async()=>{
   const screen=tabs.find(t=>t.getAttribute('aria-selected')==='true').dataset.screen,shown=state;
   while([...faders.values()].some(f=>!f.quiet()))await new Promise(r=>setTimeout(r,50));      // the last fader move first
